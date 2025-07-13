@@ -1,3 +1,4 @@
+![Horror Game Banner](Assets/Sprites/mainMenu.jpg)
 
 # 🧟 Grandma Horror Prototype
 
