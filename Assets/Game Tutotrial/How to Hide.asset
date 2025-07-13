@@ -1,0 +1,18 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9dd20a76951203e478c45d510983cae8, type: 3}
+  m_Name: How to Hide
+  m_EditorClassIdentifier: 
+  title: How to Hide
+  description: If Granny is Coming and you are in front of her, then you can hide
+    in cage and then granny go away you can escape from there
+  image: {fileID: 21300000, guid: 8f6bffe9d7f8cce46b657e97906ea7a5, type: 3}
