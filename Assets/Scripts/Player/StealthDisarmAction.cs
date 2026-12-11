@@ -12,8 +12,8 @@ public class StealthDisarmAction : MonoBehaviour
     private PlayerHiding playerHiding;
 
     [Header("Position rules")]
-    [SerializeField, Min(0.1f)] private float actionRange = 1.6f;
-    [SerializeField, Min(0f)] private float minimumSafeDistance = 0.9f;
+    [SerializeField, Min(0.1f)] private float actionRange = 2.3f;
+    [SerializeField, Min(0f)] private float minimumSafeDistance = 1.65f;
     [SerializeField, Range(-1f, 0f)] private float behindDotThreshold = -0.5f;
 
     [Header("Original Granny stun reference")]
@@ -84,7 +84,8 @@ public class StealthDisarmAction : MonoBehaviour
             Vector3 fromGrandmaToPlayer = (player.position - grandma.transform.position).normalized;
             bool behind = Vector3.Dot(grandma.transform.forward, fromGrandmaToPlayer)
                           <= behindDotThreshold;
-            bool validDistance = distance >= minimumSafeDistance && distance <= actionRange;
+            bool validDistance = distance >= Mathf.Max(minimumSafeDistance, grandma.killDistance + 0.12f) &&
+                                 distance <= actionRange;
 
             string equipped = InventoryManager.Instance.EquippedItemName;
             if (behind && validDistance && IsHammer(equipped)) selectedTool = "Hammer";
