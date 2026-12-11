@@ -12,7 +12,7 @@ public class GrandmaAI : MonoBehaviour
 
     [Header("Patrol Settings")]
     public Transform[] patrolPoints;
-    private int currentPatrolIndex = 0;
+    private int currentPatrolIndex;
 
     [Header("Detection Settings")]
     public float viewRadius = 10f;
@@ -36,8 +36,14 @@ public class GrandmaAI : MonoBehaviour
     [Header("Temporary stun")]
     [SerializeField] private bool isIncapacitated;
     private float incapacitatedTimer;
+    private float incapacitatedTotal;
+    private float incapacitatedElapsed;
+    private Transform stunVisual;
+    private Vector3 visualRestPosition;
+    private Quaternion visualRestRotation;
+
     public bool IsIncapacitated => isIncapacitated;
-    public bool IsChasingPlayer => currentState == State.Chase;
+    public bool IsChasingPlayer => currentState == State.Chase || isChasingPlayer;
 
     private PlayerHiding playerHiding;
 
@@ -47,6 +53,7 @@ public class GrandmaAI : MonoBehaviour
         if (agent == null) agent = GetComponent<NavMeshAgent>();
         playerHiding = player != null ? player.GetComponent<PlayerHiding>() : null;
         GameEvents.OnSoundEmitted += HearSound;
+        CreateStunVisual();
         GoToNextPatrolPoint();
     }
 
@@ -54,8 +61,7 @@ public class GrandmaAI : MonoBehaviour
     {
         if (isIncapacitated)
         {
-            incapacitatedTimer -= Time.deltaTime;
-            if (incapacitatedTimer <= 0f) RecoverFromIncapacitation();
+            UpdateIncapacitation();
             return;
         }
 
@@ -67,25 +73,109 @@ public class GrandmaAI : MonoBehaviour
         }
 
         detectionTimer += Time.deltaTime;
-        if (!canDetectPlayer && detectionTimer >= detectionStartDelay) canDetectPlayer = true;
-        if (canDetectPlayer) DetectPlayer();
+        if (!canDetectPlayer && detectionTimer >= detectionStartDelay)
+            canDetectPlayer = true;
+
+        if (canDetectPlayer)
+            DetectPlayer();
+    }
+
+    /// <summary>Returns true while chasing or while the candidate is currently visible.</summary>
+    public bool HasDetectedPlayer(Transform candidate)
+    {
+        if (isIncapacitated) return false;
+        if (IsChasingPlayer || candidate == null) return true;
+        if (playerHiding != null && playerHiding.IsHiding()) return false;
+
+        Vector3 eye = transform.position + Vector3.up * 0.8f;
+        Vector3 target = candidate.position + Vector3.up * 0.7f;
+        Vector3 toTarget = target - eye;
+        float distance = toTarget.magnitude;
+
+        if (distance > viewRadius || distance <= 0.01f) return false;
+        if (Vector3.Angle(transform.forward, toTarget.normalized) > viewAngle * 0.5f)
+            return false;
+
+        return !Physics.Raycast(eye, toTarget.normalized, distance, obstructionMask);
     }
 
     public void Incapacitate(float duration)
     {
         if (duration <= 0f || isIncapacitated) return;
+
         isIncapacitated = true;
         incapacitatedTimer = duration;
+        incapacitatedTotal = duration;
+        incapacitatedElapsed = 0f;
         isChasingPlayer = false;
         currentState = State.Patrol;
-        if (agent != null && agent.enabled) agent.isStopped = true;
+
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+            agent.isStopped = true;
+    }
+
+    private void UpdateIncapacitation()
+    {
+        incapacitatedTimer -= Time.deltaTime;
+        incapacitatedElapsed += Time.deltaTime;
+
+        if (stunVisual != null)
+        {
+            const float transition = 0.35f;
+            float fall = Mathf.Clamp01(incapacitatedElapsed / transition);
+            float stand = Mathf.Clamp01(incapacitatedTimer / transition);
+            float amount = Mathf.Min(fall, stand);
+            stunVisual.localRotation = visualRestRotation *
+                Quaternion.Euler(72f * amount, 0f, 0f);
+            stunVisual.localPosition = visualRestPosition +
+                Vector3.down * (0.22f * amount);
+        }
+
+        if (incapacitatedTimer <= 0f)
+            RecoverFromIncapacitation();
+    }
+
+    private void CreateStunVisual()
+    {
+        // This prototype uses a simple mesh rather than a rigged Grandma model.
+        // Move the existing mesh to a child so it can visibly fall and recover
+        // without rotating the NavMeshAgent or its collider.
+        MeshFilter sourceFilter = GetComponent<MeshFilter>();
+        MeshRenderer sourceRenderer = GetComponent<MeshRenderer>();
+        if (sourceFilter == null || sourceRenderer == null || sourceFilter.sharedMesh == null)
+            return;
+
+        GameObject visual = new GameObject("GrandmaStunVisual");
+        stunVisual = visual.transform;
+        stunVisual.SetParent(transform, false);
+        stunVisual.localPosition = Vector3.zero;
+        stunVisual.localRotation = Quaternion.identity;
+        stunVisual.localScale = Vector3.one;
+
+        MeshFilter filter = visual.AddComponent<MeshFilter>();
+        filter.sharedMesh = sourceFilter.sharedMesh;
+        MeshRenderer renderer = visual.AddComponent<MeshRenderer>();
+        renderer.sharedMaterials = sourceRenderer.sharedMaterials;
+        renderer.shadowCastingMode = sourceRenderer.shadowCastingMode;
+        renderer.receiveShadows = sourceRenderer.receiveShadows;
+
+        sourceRenderer.enabled = false;
+        sourceFilter.enabled = false;
+        visualRestPosition = stunVisual.localPosition;
+        visualRestRotation = stunVisual.localRotation;
     }
 
     private void RecoverFromIncapacitation()
     {
         isIncapacitated = false;
         incapacitatedTimer = 0f;
-        if (agent != null && agent.enabled)
+        if (stunVisual != null)
+        {
+            stunVisual.localPosition = visualRestPosition;
+            stunVisual.localRotation = visualRestRotation;
+        }
+
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
         {
             agent.isStopped = false;
             GoToNextPatrolPoint();
@@ -95,13 +185,17 @@ public class GrandmaAI : MonoBehaviour
 
     void Patrol()
     {
-        if (agent != null && !agent.pathPending && agent.remainingDistance < 0.5f)
+        if (agent != null && agent.enabled && agent.isOnNavMesh &&
+            !agent.pathPending && agent.remainingDistance < 0.5f)
             GoToNextPatrolPoint();
     }
 
     void GoToNextPatrolPoint()
     {
-        if (patrolPoints == null || patrolPoints.Length == 0 || agent == null || !agent.enabled) return;
+        if (patrolPoints == null || patrolPoints.Length == 0 ||
+            agent == null || !agent.enabled || !agent.isOnNavMesh)
+            return;
+
         agent.isStopped = false;
         agent.destination = patrolPoints[currentPatrolIndex].position;
         currentPatrolIndex = (currentPatrolIndex + 1) % patrolPoints.Length;
@@ -109,19 +203,23 @@ public class GrandmaAI : MonoBehaviour
 
     void ChasePlayer()
     {
-        if (player == null || agent == null) return;
+        if (player == null || agent == null || !agent.enabled || !agent.isOnNavMesh)
+            return;
+
         agent.SetDestination(player.position);
         if (Vector3.Distance(transform.position, player.position) < killDistance)
         {
             GameEvents.OnPlayerCaught?.Invoke();
             currentState = State.Patrol;
+            isChasingPlayer = false;
         }
     }
 
     void InvestigateSound()
     {
-        if (agent == null) return;
+        if (agent == null || !agent.enabled || !agent.isOnNavMesh) return;
         agent.SetDestination(lastHeardPosition);
+
         if (Vector3.Distance(transform.position, lastHeardPosition) < 1f)
         {
             currentState = State.Patrol;
@@ -141,32 +239,46 @@ public class GrandmaAI : MonoBehaviour
         wasPlayerHidden = playerIsHidden;
         playerIsHidden = playerHiding != null && playerHiding.IsHiding();
         if (wasPlayerHidden && !playerIsHidden) lostSightTimer = 0f;
-        if (playerIsHidden) return;
-        if (player == null) return;
+
+        if (playerIsHidden || player == null) return;
 
         Collider[] rangeChecks = Physics.OverlapSphere(transform.position, viewRadius, playerLayer);
-        if (rangeChecks.Length > 0)
+        bool hasVisibleTarget = false;
+
+        foreach (Collider candidate in rangeChecks)
         {
-            Transform target = rangeChecks[0].transform;
-            Vector3 dirToPlayer = (target.position - transform.position).normalized;
-            if (Vector3.Angle(transform.forward, dirToPlayer) < viewAngle / 2)
-            {
-                float distance = Vector3.Distance(transform.position, target.position);
-                if (!Physics.Raycast(transform.position, dirToPlayer, distance, obstructionMask))
-                {
-                    isChasingPlayer = true;
-                    currentState = State.Chase;
-                    lostSightTimer = 0f;
-                    return;
-                }
-            }
+            if (candidate.transform == transform || candidate.transform.IsChildOf(transform))
+                continue;
+
+            Vector3 direction = (candidate.transform.position - transform.position).normalized;
+            if (Vector3.Angle(transform.forward, direction) > viewAngle * 0.5f)
+                continue;
+
+            float distance = Vector3.Distance(transform.position, candidate.transform.position);
+            if (Physics.Raycast(transform.position, direction, distance, obstructionMask))
+                continue;
+
+            hasVisibleTarget = true;
+            break;
         }
 
-        if (isChasingPlayer && (lostSightTimer += Time.deltaTime) >= sightLoseDelay)
+        if (hasVisibleTarget)
         {
-            isChasingPlayer = false;
-            currentState = State.Patrol;
-            GoToNextPatrolPoint();
+            isChasingPlayer = true;
+            currentState = State.Chase;
+            lostSightTimer = 0f;
+            return;
+        }
+
+        if (isChasingPlayer)
+        {
+            lostSightTimer += Time.deltaTime;
+            if (lostSightTimer >= sightLoseDelay)
+            {
+                isChasingPlayer = false;
+                currentState = State.Patrol;
+                GoToNextPatrolPoint();
+            }
         }
     }
 
@@ -175,12 +287,18 @@ public class GrandmaAI : MonoBehaviour
         if (isIncapacitated) return;
         float distance = Vector3.Distance(transform.position, soundPosition);
         if (distance > hearingRadius) return;
+
         lastHeardPosition = soundPosition;
         if (playerHiding != null && playerHiding.IsHiding() && distance < 3f)
             playerHiding.ForceUnhide();
+
         currentState = State.Investigate;
-        if (agent != null && agent.enabled) agent.SetDestination(lastHeardPosition);
+        if (agent != null && agent.enabled && agent.isOnNavMesh)
+            agent.SetDestination(lastHeardPosition);
     }
 
-    void OnDestroy() => GameEvents.OnSoundEmitted -= HearSound;
+    void OnDestroy()
+    {
+        GameEvents.OnSoundEmitted -= HearSound;
+    }
 }
