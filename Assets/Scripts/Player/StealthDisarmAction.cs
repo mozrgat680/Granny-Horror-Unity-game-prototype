@@ -10,16 +10,20 @@ public class StealthDisarmAction : MonoBehaviour
     [SerializeField] private Button actionButton;
     [SerializeField] private Text actionLabel;
     [SerializeField] private Animator playerAnimator;
+    [SerializeField] private Animator grandmaAnimator;
 
     [Header("Position rules")]
     [SerializeField, Min(0.1f)] private float actionRange = 1.6f;
+    [SerializeField, Min(0f)] private float minimumSafeDistance = 0.85f;
     [SerializeField, Range(-1f, 0f)] private float behindDotThreshold = -0.5f;
 
-    [Header("Animation triggers (optional)")]
-    [SerializeField] private string hammerTrigger = "StealthHammer";
-    [SerializeField] private string cuttersTrigger = "StealthCutters";
+    [Header("Animation triggers (optional; configure matching Animator parameters)")]
+    [SerializeField] private string playerHammerTrigger = "StealthHammer";
+    [SerializeField] private string playerCuttersTrigger = "StealthCutters";
+    [SerializeField] private string grandmaHammerTrigger = "StunnedByHammer";
+    [SerializeField] private string grandmaCuttersTrigger = "StunnedByCutters";
 
-    [Header("Stun time by difficulty (seconds)")]
+    [Header("Stun time by difficulty (seconds; tune to the matching game's weapon stun values)")]
     [SerializeField, Min(0f)] private float easyDuration = 180f;
     [SerializeField, Min(0f)] private float normalDuration = 120f;
     [SerializeField, Min(0f)] private float hardDuration = 90f;
@@ -40,6 +44,11 @@ public class StealthDisarmAction : MonoBehaviour
         }
     }
 
+    private void OnDestroy()
+    {
+        if (actionButton != null) actionButton.onClick.RemoveListener(PerformAction);
+    }
+
     private void Update() => RefreshButton();
 
     private void RefreshButton()
@@ -53,19 +62,17 @@ public class StealthDisarmAction : MonoBehaviour
             float distance = Vector3.Distance(player.position, grandma.transform.position);
             Vector3 fromGrandmaToPlayer = (player.position - grandma.transform.position).normalized;
             bool behind = Vector3.Dot(grandma.transform.forward, fromGrandmaToPlayer) <= behindDotThreshold;
-            bool close = distance <= actionRange;
+            bool validDistance = distance >= minimumSafeDistance && distance <= actionRange;
 
-            string equipped = InventoryManager.Instance.EquippedItemName;
             bool hasHammer = InventoryManager.Instance.IsEquipped("Hammer") ||
                              InventoryManager.Instance.IsEquipped("Молоток");
             bool hasCutters = InventoryManager.Instance.IsEquipped("Cutters") ||
                               InventoryManager.Instance.IsEquipped("Кусачки");
 
-            if (behind && close && hasHammer) selectedTool = "Hammer";
-            else if (behind && close && hasCutters) selectedTool = "Cutters";
+            if (behind && validDistance && hasHammer) selectedTool = "Hammer";
+            else if (behind && validDistance && hasCutters) selectedTool = "Cutters";
 
-            canAct = behind && close && !string.IsNullOrEmpty(equipped) &&
-                     (hasHammer || hasCutters);
+            canAct = behind && validDistance && (hasHammer || hasCutters);
         }
 
         if (actionButton != null)
@@ -82,8 +89,11 @@ public class StealthDisarmAction : MonoBehaviour
         RefreshButton();
         if (!canAct || grandma == null || string.IsNullOrEmpty(selectedTool)) return;
 
+        bool usingHammer = selectedTool == "Hammer";
         if (playerAnimator != null)
-            playerAnimator.SetTrigger(selectedTool == "Hammer" ? hammerTrigger : cuttersTrigger);
+            playerAnimator.SetTrigger(usingHammer ? playerHammerTrigger : playerCuttersTrigger);
+        if (grandmaAnimator != null)
+            grandmaAnimator.SetTrigger(usingHammer ? grandmaHammerTrigger : grandmaCuttersTrigger);
 
         grandma.Incapacitate(GetDuration());
         canAct = false;
