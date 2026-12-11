@@ -3,14 +3,13 @@ using UnityEngine.UI;
 
 public class StealthDisarmAction : MonoBehaviour
 {
-    public enum DurationReference { Crossbow, Shotgun }
-
     [Header("Runtime references")]
     [SerializeField] private Transform player;
     [SerializeField] private GrandmaAI grandma;
     [SerializeField] private Button actionButton;
     [SerializeField] private Text actionLabel;
     [SerializeField] private StealthHeldToolView heldToolView;
+    private PlayerHiding playerHiding;
 
     [Header("Position rules")]
     [SerializeField, Min(0.1f)] private float actionRange = 1.6f;
@@ -33,13 +32,16 @@ public class StealthDisarmAction : MonoBehaviour
     [SerializeField, Min(0f)] private float shotgunHard = 60f;
     [SerializeField, Min(0f)] private float shotgunExtreme = 30f;
 
+    public enum DurationReference { Crossbow, Shotgun }
     [SerializeField] private StealthGameDifficulty difficulty = StealthGameDifficulty.Normal;
+
     private bool canAct;
     private string selectedTool;
 
     private void Awake()
     {
         if (player == null) player = transform;
+        playerHiding = player != null ? player.GetComponent<PlayerHiding>() : null;
         if (actionButton != null) actionButton.onClick.AddListener(PerformAction);
     }
 
@@ -49,6 +51,7 @@ public class StealthDisarmAction : MonoBehaviour
         if (actionButton != null) actionButton.onClick.RemoveListener(PerformAction);
         player = playerRef;
         grandma = grandmaRef;
+        playerHiding = player != null ? player.GetComponent<PlayerHiding>() : null;
         actionButton = buttonRef;
         actionLabel = labelRef;
         heldToolView = heldViewRef;
@@ -72,7 +75,9 @@ public class StealthDisarmAction : MonoBehaviour
         canAct = false;
         selectedTool = null;
 
-        if (player != null && grandma != null && !grandma.IsIncapacitated &&
+        bool isHidden = playerHiding != null && playerHiding.IsHiding();
+
+        if (!isHidden && player != null && grandma != null && !grandma.IsIncapacitated &&
             InventoryManager.Instance != null && !grandma.HasDetectedPlayer(player))
         {
             float distance = Vector3.Distance(player.position, grandma.transform.position);
@@ -110,9 +115,9 @@ public class StealthDisarmAction : MonoBehaviour
         if (!canAct || grandma == null || string.IsNullOrEmpty(selectedTool)) return;
 
         if (heldToolView != null)
-            heldToolView.PlayActionAnimation();
+            heldToolView.PlayActionAnimation(selectedTool);
 
-        grandma.Incapacitate(GetDuration());
+        grandma.Incapacitate(GetDuration(), selectedTool == "Hammer");
         canAct = false;
         if (actionButton != null) actionButton.gameObject.SetActive(false);
     }
