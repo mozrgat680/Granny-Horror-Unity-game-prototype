@@ -65,6 +65,7 @@ public class StealthDisarmBootstrap : MonoBehaviour
             "ДЕЙСТВИЕ", new Vector2(1f, 0.5f), new Vector2(-110f, 115f),
             new Vector2(184f, 70f), out actionLabel);
         action.Configure(player, grandma, actionButton, actionLabel, heldView);
+        action.SetDifficulty(StealthDifficultySettings.Current);
 
         Text switchLabel;
         Button switchButton = CreateButton(canvas.transform, "StealthToolSwitchButton",
