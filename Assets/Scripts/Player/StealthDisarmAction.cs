@@ -1,33 +1,27 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>Stealth takedown using only the collected Hammer or Cutters items.</summary>
 public class StealthDisarmAction : MonoBehaviour
 {
-    [Header("References")]
+    [Header("Runtime references")]
     [SerializeField] private Transform player;
     [SerializeField] private GrandmaAI grandma;
     [SerializeField] private Button actionButton;
     [SerializeField] private Text actionLabel;
-    [SerializeField] private Animator playerAnimator;
-    [SerializeField] private Animator grandmaAnimator;
+    [SerializeField] private StealthHeldToolView heldToolView;
 
     [Header("Position rules")]
     [SerializeField, Min(0.1f)] private float actionRange = 1.6f;
-    [SerializeField, Min(0f)] private float minimumSafeDistance = 0.85f;
+    [SerializeField, Min(0f)] private float minimumSafeDistance = 0.9f;
     [SerializeField, Range(-1f, 0f)] private float behindDotThreshold = -0.5f;
 
-    [Header("Animation triggers (optional; configure matching Animator parameters)")]
-    [SerializeField] private string playerHammerTrigger = "StealthHammer";
-    [SerializeField] private string playerCuttersTrigger = "StealthCutters";
-    [SerializeField] private string grandmaHammerTrigger = "StunnedByHammer";
-    [SerializeField] private string grandmaCuttersTrigger = "StunnedByCutters";
-
-    [Header("Stun time by difficulty (seconds; tune to the matching game's weapon stun values)")]
+    [Header("Stun time by difficulty (seconds)")]
+    [Tooltip("Set these values to the original game's crossbow/shotgun stun durations for each difficulty.")]
     [SerializeField, Min(0f)] private float easyDuration = 180f;
     [SerializeField, Min(0f)] private float normalDuration = 120f;
     [SerializeField, Min(0f)] private float hardDuration = 90f;
     [SerializeField, Min(0f)] private float extremeDuration = 60f;
+
     public enum Difficulty { Easy, Normal, Hard, Extreme }
     [SerializeField] private Difficulty difficulty = Difficulty.Normal;
 
@@ -38,6 +32,22 @@ public class StealthDisarmAction : MonoBehaviour
     {
         if (player == null) player = transform;
         if (actionButton != null)
+            actionButton.onClick.AddListener(PerformAction);
+    }
+
+    public void Configure(Transform playerRef, GrandmaAI grandmaRef, Button buttonRef,
+                          Text labelRef, StealthHeldToolView heldViewRef)
+    {
+        if (actionButton != null)
+            actionButton.onClick.RemoveListener(PerformAction);
+
+        player = playerRef;
+        grandma = grandmaRef;
+        actionButton = buttonRef;
+        actionLabel = labelRef;
+        heldToolView = heldViewRef;
+
+        if (actionButton != null)
         {
             actionButton.onClick.AddListener(PerformAction);
             actionButton.gameObject.SetActive(false);
@@ -46,7 +56,8 @@ public class StealthDisarmAction : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (actionButton != null) actionButton.onClick.RemoveListener(PerformAction);
+        if (actionButton != null)
+            actionButton.onClick.RemoveListener(PerformAction);
     }
 
     private void Update() => RefreshButton();
@@ -57,22 +68,19 @@ public class StealthDisarmAction : MonoBehaviour
         selectedTool = null;
 
         if (player != null && grandma != null && !grandma.IsIncapacitated &&
-            !grandma.IsChasingPlayer && InventoryManager.Instance != null)
+            InventoryManager.Instance != null && !grandma.HasDetectedPlayer(player))
         {
             float distance = Vector3.Distance(player.position, grandma.transform.position);
             Vector3 fromGrandmaToPlayer = (player.position - grandma.transform.position).normalized;
-            bool behind = Vector3.Dot(grandma.transform.forward, fromGrandmaToPlayer) <= behindDotThreshold;
+            bool behind = Vector3.Dot(grandma.transform.forward, fromGrandmaToPlayer)
+                          <= behindDotThreshold;
             bool validDistance = distance >= minimumSafeDistance && distance <= actionRange;
 
-            bool hasHammer = InventoryManager.Instance.IsEquipped("Hammer") ||
-                             InventoryManager.Instance.IsEquipped("Молоток");
-            bool hasCutters = InventoryManager.Instance.IsEquipped("Cutters") ||
-                              InventoryManager.Instance.IsEquipped("Кусачки");
+            string equipped = InventoryManager.Instance.EquippedItemName;
+            if (behind && validDistance && IsHammer(equipped)) selectedTool = "Hammer";
+            else if (behind && validDistance && IsCutters(equipped)) selectedTool = "Cutters";
 
-            if (behind && validDistance && hasHammer) selectedTool = "Hammer";
-            else if (behind && validDistance && hasCutters) selectedTool = "Cutters";
-
-            canAct = behind && validDistance && (hasHammer || hasCutters);
+            canAct = !string.IsNullOrEmpty(selectedTool);
         }
 
         if (actionButton != null)
@@ -80,24 +88,40 @@ public class StealthDisarmAction : MonoBehaviour
             actionButton.gameObject.SetActive(canAct);
             actionButton.interactable = canAct;
         }
+
         if (actionLabel != null)
-            actionLabel.text = selectedTool == "Cutters" ? "Кусачки" : "Молоток";
+        {
+            actionLabel.text = selectedTool == "Cutters"
+                ? "КУСАЧКИ — ДЕЙСТВИЕ"
+                : "МОЛОТОК — ДЕЙСТВИЕ";
+        }
+    }
+
+    private static bool IsHammer(string item)
+    {
+        return item == "Hammer" || item == "Молоток";
+    }
+
+    private static bool IsCutters(string item)
+    {
+        return item == "Cutters" || item == "Кусачки";
     }
 
     public void PerformAction()
     {
+        // Re-check all conditions at the instant of touch, not just when UI was drawn.
         RefreshButton();
         if (!canAct || grandma == null || string.IsNullOrEmpty(selectedTool)) return;
 
-        bool usingHammer = selectedTool == "Hammer";
-        if (playerAnimator != null)
-            playerAnimator.SetTrigger(usingHammer ? playerHammerTrigger : playerCuttersTrigger);
-        if (grandmaAnimator != null)
-            grandmaAnimator.SetTrigger(usingHammer ? grandmaHammerTrigger : grandmaCuttersTrigger);
+        bool hammer = selectedTool == "Hammer";
+        if (heldToolView != null)
+            heldToolView.PlayActionAnimation();
 
         grandma.Incapacitate(GetDuration());
         canAct = false;
-        if (actionButton != null) actionButton.gameObject.SetActive(false);
+
+        if (actionButton != null)
+            actionButton.gameObject.SetActive(false);
     }
 
     private float GetDuration()
