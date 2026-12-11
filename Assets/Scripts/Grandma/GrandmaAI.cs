@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.AI;
 
 public class GrandmaAI : MonoBehaviour
@@ -20,109 +20,110 @@ public class GrandmaAI : MonoBehaviour
     public float hearingRadius = 7f;
     public LayerMask playerLayer;
     public LayerMask obstructionMask;
-    private bool playerIsHidden = false;
-    private bool wasPlayerHidden = false;
+    private bool playerIsHidden;
+    private bool wasPlayerHidden;
 
     [Header("Chase Settings")]
     public float killDistance = 1.5f;
     private float detectionStartDelay = 2f;
-    private float detectionTimer = 0f;
-    private bool canDetectPlayer = false;
-
+    private float detectionTimer;
+    private bool canDetectPlayer;
     private Vector3 lastHeardPosition;
-    private bool playerInSight;
-    private bool isChasingPlayer = false;
-    private float lostSightTimer = 0f;
+    private bool isChasingPlayer;
+    private float lostSightTimer;
     public float sightLoseDelay = 3f;
 
-    private PlayerHiding playerHiding; // script on Player
+    [Header("Temporary stun")]
+    [SerializeField] private bool isIncapacitated;
+    private float incapacitatedTimer;
+    public bool IsIncapacitated => isIncapacitated;
+    public bool IsChasingPlayer => currentState == State.Chase;
+
+    private PlayerHiding playerHiding;
 
     void Start()
     {
         currentState = State.Patrol;
-        agent = GetComponent<NavMeshAgent>();
-        GoToNextPatrolPoint();
-        playerHiding = player.GetComponent<PlayerHiding>();
+        if (agent == null) agent = GetComponent<NavMeshAgent>();
+        playerHiding = player != null ? player.GetComponent<PlayerHiding>() : null;
         GameEvents.OnSoundEmitted += HearSound;
-
+        GoToNextPatrolPoint();
     }
 
     void Update()
     {
+        if (isIncapacitated)
+        {
+            incapacitatedTimer -= Time.deltaTime;
+            if (incapacitatedTimer <= 0f) RecoverFromIncapacitation();
+            return;
+        }
+
         switch (currentState)
         {
-            case State.Patrol:
-                Patrol();
-                break;
-            case State.Chase:
-                ChasePlayer();
-                break;
-            case State.Investigate:
-                InvestigateSound();
-                break;
+            case State.Patrol: Patrol(); break;
+            case State.Chase: ChasePlayer(); break;
+            case State.Investigate: InvestigateSound(); break;
         }
 
         detectionTimer += Time.deltaTime;
-        if (!canDetectPlayer && detectionTimer >= detectionStartDelay)
+        if (!canDetectPlayer && detectionTimer >= detectionStartDelay) canDetectPlayer = true;
+        if (canDetectPlayer) DetectPlayer();
+    }
+
+    public void Incapacitate(float duration)
+    {
+        if (duration <= 0f || isIncapacitated) return;
+        isIncapacitated = true;
+        incapacitatedTimer = duration;
+        isChasingPlayer = false;
+        currentState = State.Patrol;
+        if (agent != null && agent.enabled) agent.isStopped = true;
+    }
+
+    private void RecoverFromIncapacitation()
+    {
+        isIncapacitated = false;
+        incapacitatedTimer = 0f;
+        if (agent != null && agent.enabled)
         {
-            canDetectPlayer = true;
+            agent.isStopped = false;
+            GoToNextPatrolPoint();
         }
-
-        if (canDetectPlayer)
-        {
-            DetectPlayer();
-        }
-
-
-        if (Input.GetKeyDown(KeyCode.L))
-        {
-            Debug.Log($"Grandma current state is {currentState}");
-        }
-
+        currentState = State.Patrol;
     }
 
     void Patrol()
     {
-        if (!agent.pathPending && agent.remainingDistance < 0.5f)
-        {
+        if (agent != null && !agent.pathPending && agent.remainingDistance < 0.5f)
             GoToNextPatrolPoint();
-        }
     }
 
     void GoToNextPatrolPoint()
     {
-        if (patrolPoints.Length == 0) return;
-
+        if (patrolPoints == null || patrolPoints.Length == 0 || agent == null || !agent.enabled) return;
+        agent.isStopped = false;
         agent.destination = patrolPoints[currentPatrolIndex].position;
         currentPatrolIndex = (currentPatrolIndex + 1) % patrolPoints.Length;
     }
 
     void ChasePlayer()
     {
-        if (player == null) return;
-
+        if (player == null || agent == null) return;
         agent.SetDestination(player.position);
-
         if (Vector3.Distance(transform.position, player.position) < killDistance)
         {
-            Debug.Log("Player caught!");
-
-            // Trigger the global event
             GameEvents.OnPlayerCaught?.Invoke();
-
-            // Stop movement or AI if needed
             currentState = State.Patrol;
         }
     }
 
-    
     void InvestigateSound()
     {
+        if (agent == null) return;
         agent.SetDestination(lastHeardPosition);
-
         if (Vector3.Distance(transform.position, lastHeardPosition) < 1f)
         {
-            // Go back to patrol after reaching sound
             currentState = State.Patrol;
             GoToNextPatrolPoint();
         }
@@ -134,45 +135,24 @@ public class GrandmaAI : MonoBehaviour
         {
             isChasingPlayer = false;
             currentState = State.Patrol;
-            return; // ← prevent further detection
+            return;
         }
 
-        // Update hiding state
         wasPlayerHidden = playerIsHidden;
         playerIsHidden = playerHiding != null && playerHiding.IsHiding();
+        if (wasPlayerHidden && !playerIsHidden) lostSightTimer = 0f;
+        if (playerIsHidden) return;
+        if (player == null) return;
 
-        // Just un-hid this frame? Reset detection timer
-        if (wasPlayerHidden && !playerIsHidden)
-        {
-            lostSightTimer = 0f;
-            // allow detection logic to run
-        }
-
-        // Still hiding? Skip detection
-        if (playerIsHidden)
-        {
-            if (isChasingPlayer)
-            {
-                isChasingPlayer = false;
-                currentState = State.Patrol;
-                GoToNextPatrolPoint();
-            }
-            return; // Early exit
-        }
-
-        // Proceed with visual detection
         Collider[] rangeChecks = Physics.OverlapSphere(transform.position, viewRadius, playerLayer);
-
-        if (rangeChecks.Length != 0)
+        if (rangeChecks.Length > 0)
         {
             Transform target = rangeChecks[0].transform;
             Vector3 dirToPlayer = (target.position - transform.position).normalized;
-
             if (Vector3.Angle(transform.forward, dirToPlayer) < viewAngle / 2)
             {
-                float distToPlayer = Vector3.Distance(transform.position, target.position);
-
-                if (!Physics.Raycast(transform.position, dirToPlayer, distToPlayer, obstructionMask))
+                float distance = Vector3.Distance(transform.position, target.position);
+                if (!Physics.Raycast(transform.position, dirToPlayer, distance, obstructionMask))
                 {
                     isChasingPlayer = true;
                     currentState = State.Chase;
@@ -182,45 +162,25 @@ public class GrandmaAI : MonoBehaviour
             }
         }
 
-        // Lose sight timer
-        if (isChasingPlayer)
+        if (isChasingPlayer && (lostSightTimer += Time.deltaTime) >= sightLoseDelay)
         {
-            lostSightTimer += Time.deltaTime;
-            if (lostSightTimer >= sightLoseDelay)
-            {
-                isChasingPlayer = false;
-                currentState = State.Patrol;
-                GoToNextPatrolPoint();
-            }
+            isChasingPlayer = false;
+            currentState = State.Patrol;
+            GoToNextPatrolPoint();
         }
     }
-
-
 
     public void HearSound(Vector3 soundPosition)
     {
+        if (isIncapacitated) return;
         float distance = Vector3.Distance(transform.position, soundPosition);
-
-        if (distance <= hearingRadius)
-        {
-            lastHeardPosition = soundPosition;
-
-            // If player is hiding and close, force unhide
-            if (playerHiding != null && playerHiding.IsHiding() && distance < 3f)
-            {
-                playerHiding.ForceUnhide(); // new method you’ll add to unhide from AI
-            }
-
-            currentState = State.Investigate;
-            agent.SetDestination(lastHeardPosition);
-        }
-
+        if (distance > hearingRadius) return;
+        lastHeardPosition = soundPosition;
+        if (playerHiding != null && playerHiding.IsHiding() && distance < 3f)
+            playerHiding.ForceUnhide();
+        currentState = State.Investigate;
+        if (agent != null && agent.enabled) agent.SetDestination(lastHeardPosition);
     }
 
-
-    void OnDestroy()
-    {
-        GameEvents.OnSoundEmitted -= HearSound;
-    }
-
+    void OnDestroy() => GameEvents.OnSoundEmitted -= HearSound;
 }
