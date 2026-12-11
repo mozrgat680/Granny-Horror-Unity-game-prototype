@@ -1,0 +1,69 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/stealth-disarm
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Unity 2022.3 Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          fetch-depth: 0
+
+      - name: Check Unity license secrets
+        id: license
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          if [ -n "$UNITY_LICENSE" ] && [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "Unity credentials found. Android build will start."
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Add UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD in repository Actions secrets, then re-run this workflow."
+          fi
+
+      - name: Cache Unity Library
+        if: steps.license.outputs.ready == 'true'
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-
+
+      - name: Build APK
+        if: steps.license.outputs.ready == 'true'
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          unityVersion: 2022.3.30f1
+          androidExportType: androidPackage
+          buildName: GrandmaHorrorStealth
+
+      - name: Upload APK artifact
+        if: steps.license.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Grandma-Horror-Stealth-Android-APK
+          path: build/Android
+          if-no-files-found: error
+          retention-days: 14
