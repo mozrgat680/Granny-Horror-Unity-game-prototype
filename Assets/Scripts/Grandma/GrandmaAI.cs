@@ -38,6 +38,7 @@ public class GrandmaAI : MonoBehaviour
     private float incapacitatedTimer;
     private float incapacitatedElapsed;
     private bool stunByHammer;
+    private bool playerAlreadyCaught;
     private Transform stunVisual;
     private Vector3 visualRestPosition;
     private Quaternion visualRestRotation;
@@ -62,6 +63,15 @@ public class GrandmaAI : MonoBehaviour
         if (isIncapacitated)
         {
             UpdateIncapacitation();
+            return;
+        }
+
+        // Physical contact is dangerous even when Grandma has not entered the chase state.
+        // Hiding remains the one exception, matching the existing hiding mechanic.
+        if (player != null && (playerHiding == null || !playerHiding.IsHiding()) &&
+            Vector3.Distance(transform.position, player.position) <= killDistance)
+        {
+            CatchPlayer();
             return;
         }
 
@@ -198,6 +208,15 @@ public class GrandmaAI : MonoBehaviour
         currentPatrolIndex = (currentPatrolIndex + 1) % patrolPoints.Length;
     }
 
+    private void CatchPlayer()
+    {
+        if (playerAlreadyCaught) return;
+        playerAlreadyCaught = true;
+        GameEvents.OnPlayerCaught?.Invoke();
+        currentState = State.Patrol;
+        isChasingPlayer = false;
+    }
+
     void ChasePlayer()
     {
         if (player == null || agent == null || !agent.enabled || !agent.isOnNavMesh)
@@ -206,9 +225,7 @@ public class GrandmaAI : MonoBehaviour
         agent.SetDestination(player.position);
         if (Vector3.Distance(transform.position, player.position) < killDistance)
         {
-            GameEvents.OnPlayerCaught?.Invoke();
-            currentState = State.Patrol;
-            isChasingPlayer = false;
+            CatchPlayer();
         }
     }
 
