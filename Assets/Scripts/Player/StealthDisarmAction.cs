@@ -3,6 +3,8 @@ using UnityEngine.UI;
 
 public class StealthDisarmAction : MonoBehaviour
 {
+    public enum DurationReference { Crossbow, Shotgun }
+
     [Header("Runtime references")]
     [SerializeField] private Transform player;
     [SerializeField] private GrandmaAI grandma;
@@ -15,32 +17,36 @@ public class StealthDisarmAction : MonoBehaviour
     [SerializeField, Min(0f)] private float minimumSafeDistance = 0.9f;
     [SerializeField, Range(-1f, 0f)] private float behindDotThreshold = -0.5f;
 
-    [Header("Stun time by difficulty (seconds)")]
-    [Tooltip("Set these values to the original game's crossbow/shotgun stun durations for each difficulty.")]
-    [SerializeField, Min(0f)] private float easyDuration = 180f;
-    [SerializeField, Min(0f)] private float normalDuration = 120f;
-    [SerializeField, Min(0f)] private float hardDuration = 90f;
-    [SerializeField, Min(0f)] private float extremeDuration = 60f;
+    [Header("Original Granny stun reference")]
+    [Tooltip("Crossbow: Easy 120, Normal 60, Hard 30, Extreme 15 sec. Shotgun: 150, 90, 60, 30 sec.")]
+    [SerializeField] private DurationReference durationReference = DurationReference.Crossbow;
 
-    public enum Difficulty { Easy, Normal, Hard, Extreme }
-    [SerializeField] private Difficulty difficulty = Difficulty.Normal;
+    [Header("Crossbow-style duration (seconds)")]
+    [SerializeField, Min(0f)] private float crossbowEasy = 120f;
+    [SerializeField, Min(0f)] private float crossbowNormal = 60f;
+    [SerializeField, Min(0f)] private float crossbowHard = 30f;
+    [SerializeField, Min(0f)] private float crossbowExtreme = 15f;
 
+    [Header("Shotgun-style duration (seconds)")]
+    [SerializeField, Min(0f)] private float shotgunEasy = 150f;
+    [SerializeField, Min(0f)] private float shotgunNormal = 90f;
+    [SerializeField, Min(0f)] private float shotgunHard = 60f;
+    [SerializeField, Min(0f)] private float shotgunExtreme = 30f;
+
+    [SerializeField] private StealthGameDifficulty difficulty = StealthGameDifficulty.Normal;
     private bool canAct;
     private string selectedTool;
 
     private void Awake()
     {
         if (player == null) player = transform;
-        if (actionButton != null)
-            actionButton.onClick.AddListener(PerformAction);
+        if (actionButton != null) actionButton.onClick.AddListener(PerformAction);
     }
 
     public void Configure(Transform playerRef, GrandmaAI grandmaRef, Button buttonRef,
                           Text labelRef, StealthHeldToolView heldViewRef)
     {
-        if (actionButton != null)
-            actionButton.onClick.RemoveListener(PerformAction);
-
+        if (actionButton != null) actionButton.onClick.RemoveListener(PerformAction);
         player = playerRef;
         grandma = grandmaRef;
         actionButton = buttonRef;
@@ -56,8 +62,7 @@ public class StealthDisarmAction : MonoBehaviour
 
     private void OnDestroy()
     {
-        if (actionButton != null)
-            actionButton.onClick.RemoveListener(PerformAction);
+        if (actionButton != null) actionButton.onClick.RemoveListener(PerformAction);
     }
 
     private void Update() => RefreshButton();
@@ -90,50 +95,43 @@ public class StealthDisarmAction : MonoBehaviour
         }
 
         if (actionLabel != null)
-        {
-            actionLabel.text = selectedTool == "Cutters"
-                ? "КУСАЧКИ — ДЕЙСТВИЕ"
-                : "МОЛОТОК — ДЕЙСТВИЕ";
-        }
+            actionLabel.text = selectedTool == "Cutters" ? "КУСАЧКИ — ДЕЙСТВИЕ" : "МОЛОТОК — ДЕЙСТВИЕ";
     }
 
-    private static bool IsHammer(string item)
-    {
-        return item == "Hammer" || item == "Молоток";
-    }
+    private static bool IsHammer(string item) =>
+        item == "Hammer" || item == "Молоток";
 
-    private static bool IsCutters(string item)
-    {
-        return item == "Cutters" || item == "Кусачки";
-    }
+    private static bool IsCutters(string item) =>
+        item == "Cutters" || item == "Кусачки";
 
     public void PerformAction()
     {
-        // Re-check all conditions at the instant of touch, not just when UI was drawn.
         RefreshButton();
         if (!canAct || grandma == null || string.IsNullOrEmpty(selectedTool)) return;
 
-        bool hammer = selectedTool == "Hammer";
         if (heldToolView != null)
             heldToolView.PlayActionAnimation();
 
         grandma.Incapacitate(GetDuration());
         canAct = false;
-
-        if (actionButton != null)
-            actionButton.gameObject.SetActive(false);
+        if (actionButton != null) actionButton.gameObject.SetActive(false);
     }
 
     private float GetDuration()
     {
+        bool crossbow = durationReference == DurationReference.Crossbow;
         switch (difficulty)
         {
-            case Difficulty.Easy: return easyDuration;
-            case Difficulty.Hard: return hardDuration;
-            case Difficulty.Extreme: return extremeDuration;
-            default: return normalDuration;
+            case StealthGameDifficulty.Easy:
+                return crossbow ? crossbowEasy : shotgunEasy;
+            case StealthGameDifficulty.Hard:
+                return crossbow ? crossbowHard : shotgunHard;
+            case StealthGameDifficulty.Extreme:
+                return crossbow ? crossbowExtreme : shotgunExtreme;
+            default:
+                return crossbow ? crossbowNormal : shotgunNormal;
         }
     }
 
-    public void SetDifficulty(Difficulty value) => difficulty = value;
+    public void SetDifficulty(StealthGameDifficulty value) => difficulty = value;
 }
