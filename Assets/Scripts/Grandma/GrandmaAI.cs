@@ -36,8 +36,8 @@ public class GrandmaAI : MonoBehaviour
     [Header("Temporary stun")]
     [SerializeField] private bool isIncapacitated;
     private float incapacitatedTimer;
-    private float incapacitatedTotal;
     private float incapacitatedElapsed;
+    private bool stunByHammer;
     private Transform stunVisual;
     private Vector3 visualRestPosition;
     private Quaternion visualRestRotation;
@@ -75,12 +75,9 @@ public class GrandmaAI : MonoBehaviour
         detectionTimer += Time.deltaTime;
         if (!canDetectPlayer && detectionTimer >= detectionStartDelay)
             canDetectPlayer = true;
-
-        if (canDetectPlayer)
-            DetectPlayer();
+        if (canDetectPlayer) DetectPlayer();
     }
 
-    /// <summary>Returns true while chasing or while the candidate is currently visible.</summary>
     public bool HasDetectedPlayer(Transform candidate)
     {
         if (isIncapacitated) return false;
@@ -95,18 +92,17 @@ public class GrandmaAI : MonoBehaviour
         if (distance > viewRadius || distance <= 0.01f) return false;
         if (Vector3.Angle(transform.forward, toTarget.normalized) > viewAngle * 0.5f)
             return false;
-
         return !Physics.Raycast(eye, toTarget.normalized, distance, obstructionMask);
     }
 
-    public void Incapacitate(float duration)
+    public void Incapacitate(float duration, bool byHammer)
     {
         if (duration <= 0f || isIncapacitated) return;
 
         isIncapacitated = true;
         incapacitatedTimer = duration;
-        incapacitatedTotal = duration;
         incapacitatedElapsed = 0f;
+        stunByHammer = byHammer;
         isChasingPlayer = false;
         currentState = State.Patrol;
 
@@ -125,10 +121,13 @@ public class GrandmaAI : MonoBehaviour
             float fall = Mathf.Clamp01(incapacitatedElapsed / transition);
             float stand = Mathf.Clamp01(incapacitatedTimer / transition);
             float amount = Mathf.Min(fall, stand);
-            stunVisual.localRotation = visualRestRotation *
-                Quaternion.Euler(72f * amount, 0f, 0f);
-            stunVisual.localPosition = visualRestPosition +
-                Vector3.down * (0.22f * amount);
+
+            Quaternion pose = stunByHammer
+                ? Quaternion.Euler(72f * amount, 0f, 0f)
+                : Quaternion.Euler(0f, 0f, 72f * amount);
+
+            stunVisual.localRotation = visualRestRotation * pose;
+            stunVisual.localPosition = visualRestPosition + Vector3.down * (0.22f * amount);
         }
 
         if (incapacitatedTimer <= 0f)
@@ -137,9 +136,6 @@ public class GrandmaAI : MonoBehaviour
 
     private void CreateStunVisual()
     {
-        // This prototype uses a simple mesh rather than a rigged Grandma model.
-        // Move the existing mesh to a child so it can visibly fall and recover
-        // without rotating the NavMeshAgent or its collider.
         MeshFilter sourceFilter = GetComponent<MeshFilter>();
         MeshRenderer sourceRenderer = GetComponent<MeshRenderer>();
         if (sourceFilter == null || sourceRenderer == null || sourceFilter.sharedMesh == null)
@@ -169,6 +165,7 @@ public class GrandmaAI : MonoBehaviour
     {
         isIncapacitated = false;
         incapacitatedTimer = 0f;
+
         if (stunVisual != null)
         {
             stunVisual.localPosition = visualRestPosition;
@@ -239,7 +236,6 @@ public class GrandmaAI : MonoBehaviour
         wasPlayerHidden = playerIsHidden;
         playerIsHidden = playerHiding != null && playerHiding.IsHiding();
         if (wasPlayerHidden && !playerIsHidden) lostSightTimer = 0f;
-
         if (playerIsHidden || player == null) return;
 
         Collider[] rangeChecks = Physics.OverlapSphere(transform.position, viewRadius, playerLayer);
@@ -270,15 +266,11 @@ public class GrandmaAI : MonoBehaviour
             return;
         }
 
-        if (isChasingPlayer)
+        if (isChasingPlayer && (lostSightTimer += Time.deltaTime) >= sightLoseDelay)
         {
-            lostSightTimer += Time.deltaTime;
-            if (lostSightTimer >= sightLoseDelay)
-            {
-                isChasingPlayer = false;
-                currentState = State.Patrol;
-                GoToNextPatrolPoint();
-            }
+            isChasingPlayer = false;
+            currentState = State.Patrol;
+            GoToNextPatrolPoint();
         }
     }
 
