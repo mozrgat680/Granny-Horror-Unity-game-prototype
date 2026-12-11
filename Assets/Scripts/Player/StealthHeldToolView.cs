@@ -7,6 +7,7 @@ public class StealthHeldToolView : MonoBehaviour
     private Vector3 restPosition = new Vector3(0.28f, -0.25f, 0.62f);
     private Quaternion restRotation = Quaternion.Euler(8f, -12f, -8f);
     private float actionTimer;
+    private bool actionUsesHammer;
     private Material metal;
     private Material handle;
 
@@ -39,10 +40,20 @@ public class StealthHeldToolView : MonoBehaviour
         if (actionTimer > 0f)
         {
             actionTimer -= Time.deltaTime;
-            float t = 1f - Mathf.Clamp01(actionTimer / 0.30f);
+            float total = actionUsesHammer ? 0.34f : 0.46f;
+            float t = 1f - Mathf.Clamp01(actionTimer / total);
             float swing = Mathf.Sin(t * Mathf.PI);
-            toolRoot.localPosition = restPosition + new Vector3(0f, -0.10f * swing, 0.18f * swing);
-            toolRoot.localRotation = restRotation * Quaternion.Euler(-78f * swing, 0f, 0f);
+            if (actionUsesHammer)
+            {
+                toolRoot.localPosition = restPosition + new Vector3(0f, -0.10f * swing, 0.18f * swing);
+                toolRoot.localRotation = restRotation * Quaternion.Euler(-82f * swing, 0f, 0f);
+            }
+            else
+            {
+                float snip = Mathf.Sin(t * Mathf.PI * 3f) * swing;
+                toolRoot.localPosition = restPosition + new Vector3(0f, -0.035f * snip, 0.08f * swing);
+                toolRoot.localRotation = restRotation * Quaternion.Euler(-45f * swing, 0f, 18f * snip);
+            }
         }
         else
         {
@@ -51,9 +62,13 @@ public class StealthHeldToolView : MonoBehaviour
         }
     }
 
-    public void PlayActionAnimation()
+    public void PlayActionAnimation(string toolName)
     {
-        if (toolRoot != null) actionTimer = 0.30f;
+        if (toolRoot != null)
+        {
+            actionUsesHammer = toolName == "Hammer" || toolName == "Молоток";
+            actionTimer = actionUsesHammer ? 0.34f : 0.46f;
+        }
     }
 
     private void OnEquippedItemChanged(string itemName)
