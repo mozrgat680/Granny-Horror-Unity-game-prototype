@@ -1,22 +1,32 @@
-﻿using UnityEngine;
-using UnityEngine.UI;
 using System.Text;
+using UnityEngine;
+using UnityEngine.UI;
 
 public class InventoryUI : MonoBehaviour
 {
     public Text itemListText;
 
-    void Update()
+    private void Update()
     {
-        if (itemListText == null) return;
+        if (itemListText == null || InventoryManager.Instance == null) return;
 
-        var items = InventoryManager.Instance.GetAllItems();
-        StringBuilder sb = new StringBuilder();
-        foreach (var item in items)
+        StringBuilder text = new StringBuilder();
+        foreach (InventoryItem item in InventoryManager.Instance.GetAllItems())
         {
-            sb.AppendLine("Current Key: " + item.itemName);
+            string label = item.itemName;
+            if (label == "Hammer") label = "Молоток";
+            else if (label == "Cutters") label = "Кусачки";
+            text.AppendLine("Предмет: " + label);
         }
 
-        itemListText.text = sb.ToString();
+        string equipped = InventoryManager.Instance.EquippedItemName;
+        if (!string.IsNullOrEmpty(equipped))
+        {
+            if (equipped == "Hammer") equipped = "Молоток";
+            else if (equipped == "Cutters") equipped = "Кусачки";
+            text.AppendLine("В руках: " + equipped);
+        }
+
+        itemListText.text = text.ToString();
     }
 }

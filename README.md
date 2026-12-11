@@ -50,3 +50,18 @@ This is a fully functional horror game prototype developed in Unity. The game fe
 1. Clone the repo:
    ```bash
    git clone https://github.com/muzammalmehar/Granny-Horror-Unity-game-prototype.git
+
+
+---
+
+## 🕶️ Stealth tool update
+
+This fork adds a stealth interaction using two collectible tools:
+
+- **Hammer** — a short overhead action and a forward knockdown pose.
+- **Cutters** — a distinct quick snipping action and a sideways knockdown pose.
+- The separate mobile action button appears only when the player is behind Grandma, within the configured range, not hidden, and not detected by her.
+- The tools are collected with the existing interaction control, automatically equipped, and displayed in front of the camera. After collecting both, a second button switches the selected tool.
+- Grandma recovers after the selected difficulty's stun timer. The default profile follows the original crossbow stun timings; an Inspector option also provides the original shotgun timing profile.
+
+See [BUILD-ANDROID.md](BUILD-ANDROID.md) for the Android APK workflow and phone installation steps.
